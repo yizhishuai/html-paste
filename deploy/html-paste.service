@@ -1,0 +1,16 @@
+[Unit]
+Description=HTML Paste Service
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/html-paste
+EnvironmentFile=/home/ubuntu/html-paste/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /home/ubuntu/html-paste/server.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

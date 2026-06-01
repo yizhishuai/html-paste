@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HTML Paste — 管理</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --border: #2d3a4d;
+      --text: #e7ecf3;
+      --muted: #8b9cb3;
+      --accent: #5b9cff;
+      --accent-hover: #7ab0ff;
+      --danger: #ff6b6b;
+      --ok: #3ddc97;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at top, #1b2838, var(--bg));
+      color: var(--text);
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    .sub { color: var(--muted); margin-bottom: 24px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    input, textarea, button {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    input, textarea {
+      width: 100%;
+      padding: 10px 12px;
+      background: #0d1218;
+      color: var(--text);
+    }
+    textarea { min-height: 280px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 720px) { .row { grid-template-columns: 1fr; } }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button {
+      cursor: pointer;
+      padding: 10px 14px;
+      background: var(--accent);
+      color: #081018;
+      border: none;
+      font-weight: 600;
+    }
+    button:hover { background: var(--accent-hover); }
+    button.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+    .hidden { display: none !important; }
+    .list { display: grid; gap: 10px; }
+    .item {
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: #111822;
+    }
+    .item-title { font-weight: 600; }
+    .item-meta { color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
+    .item-actions { display: flex; gap: 8px; flex-shrink: 0; }
+    .toast {
+      position: fixed; right: 16px; bottom: 16px; background: #122033; border: 1px solid var(--border);
+      padding: 10px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s;
+    }
+    .toast.show { opacity: 1; }
+    .error { color: var(--danger); margin-top: 8px; min-height: 1.2em; }
+    code { background: #0d1218; padding: 2px 6px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>HTML Paste</h1>
+    <p class="sub">粘贴 HTML 源码，生成公开链接供他人访问。</p>
+
+    <section id="loginView" class="card">
+      <h2 style="margin-top:0">登录管理后台</h2>
+      <label for="password">管理密码</label>
+      <input id="password" type="password" placeholder="输入 ADMIN_PASSWORD" />
+      <div class="actions">
+        <button id="loginBtn">登录</button>
+      </div>
+      <div id="loginError" class="error"></div>
+    </section>
+
+    <section id="appView" class="hidden">
+      <div class="card">
+        <div class="row">
+          <div>
+            <label for="title">标题</label>
+            <input id="title" placeholder="例如：期末作业展示页" />
+          </div>
+          <div>
+            <label for="slug">自定义路径（可选）</label>
+            <input id="slug" placeholder="例如：demo-2026，公开链接为 /p/demo-2026" />
+          </div>
+        </div>
+        <label for="html" style="margin-top:12px">HTML 源码</label>
+        <textarea id="html" placeholder="&lt;!DOCTYPE html&gt;&#10;&lt;html&gt;..."></textarea>
+        <div class="actions">
+          <button id="saveBtn">保存</button>
+          <button id="newBtn" class="secondary">新建</button>
+          <button id="previewBtn" class="secondary">预览</button>
+          <button id="copyLinkBtn" class="secondary">复制公开链接</button>
+          <button id="logoutBtn" class="secondary">退出</button>
+        </div>
+        <div id="saveError" class="error"></div>
+        <p id="publicLinkHint" class="sub" style="margin-bottom:0"></p>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top:0">历史页面</h2>
+        <div id="pageList" class="list"></div>
+      </div>
+    </section>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const state = { pages: [], editingId: null };
+
+    const $ = (id) => document.getElementById(id);
+    const loginView = $("loginView");
+    const appView = $("appView");
+    const toast = $("toast");
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 1800);
+    }
+
+    function publicUrl(slug) {
+      return `${location.origin}/p/${slug}`;
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+        credentials: "same-origin",
+        ...options,
+      });
+      const data = res.headers.get("content-type")?.includes("json") ? await res.json() : null;
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function fillForm(page) {
+      state.editingId = page?.id || null;
+      $("title").value = page?.title || "";
+      $("slug").value = page?.slug || "";
+      $("html").value = page?.html || "";
+      $("publicLinkHint").innerHTML = page
+        ? `公开链接：<code>${publicUrl(page.slug)}</code>`
+        : "保存后将生成公开链接。";
+      $("saveBtn").textContent = page ? "更新" : "保存";
+    }
+
+    function renderList() {
+      const list = $("pageList");
+      if (!state.pages.length) {
+        list.innerHTML = '<p class="sub">还没有页面，先粘贴 HTML 并保存。</p>';
+        return;
+      }
+      list.innerHTML = state.pages.map((page) => `
+        <div class="item">
+          <div>
+            <div class="item-title">${escapeHtml(page.title)}</div>
+            <div class="item-meta">${escapeHtml(publicUrl(page.slug))} · 更新 ${new Date(page.updatedAt).toLocaleString()}</div>
+          </div>
+          <div class="item-actions">
+            <button class="secondary" data-edit="${page.id}">编辑</button>
+            <button class="secondary" data-copy="${page.slug}">复制链接</button>
+            <button class="danger" data-del="${page.id}">删除</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    async function refreshPages() {
+      const data = await api("/api/pages");
+      state.pages = data.pages;
+      renderList();
+    }
+
+    async function boot() {
+      try {
+        const me = await api("/api/me");
+        if (me.authenticated) {
+          loginView.classList.add("hidden");
+          appView.classList.remove("hidden");
+          await refreshPages();
+          fillForm(null);
+        }
+      } catch {}
+    }
+
+    $("loginBtn").onclick = async () => {
+      $("loginError").textContent = "";
+      try {
+        await api("/api/auth/login", {
+          method: "POST",
+          body: JSON.stringify({ password: $("password").value }),
+        });
+        loginView.classList.add("hidden");
+        appView.classList.remove("hidden");
+        await refreshPages();
+        fillForm(null);
+      } catch (e) {
+        $("loginError").textContent = e.message;
+      }
+    };
+
+    $("logoutBtn").onclick = async () => {
+      await api("/api/auth/logout", { method: "POST" });
+      appView.classList.add("hidden");
+      loginView.classList.remove("hidden");
+      $("password").value = "";
+    };
+
+    $("newBtn").onclick = () => {
+      fillForm(null);
+      $("saveError").textContent = "";
+    };
+
+    $("saveBtn").onclick = async () => {
+      $("saveError").textContent = "";
+      const payload = {
+        title: $("title").value,
+        slug: $("slug").value,
+        html: $("html").value,
+      };
+      try {
+        const data = state.editingId
+          ? await api(`/api/pages/${state.editingId}`, { method: "PUT", body: JSON.stringify(payload) })
+          : await api("/api/pages", { method: "POST", body: JSON.stringify(payload) });
+        fillForm(data.page);
+        await refreshPages();
+        showToast(state.editingId ? "已更新" : "已创建");
+      } catch (e) {
+        $("saveError").textContent = e.message;
+      }
+    };
+
+    $("previewBtn").onclick = () => {
+      const html = $("html").value;
+      const w = window.open("", "_blank");
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+    };
+
+    $("copyLinkBtn").onclick = async () => {
+      const slug = $("slug").value.trim();
+      if (!slug) return showToast("请先保存或填写路径");
+      await navigator.clipboard.writeText(publicUrl(slug));
+      showToast("链接已复制");
+    };
+
+    $("pageList").onclick = async (event) => {
+      const editId = event.target.dataset.edit;
+      const copySlug = event.target.dataset.copy;
+      const delId = event.target.dataset.del;
+      if (editId) {
+        const page = state.pages.find((p) => p.id === editId);
+        fillForm(page);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      if (copySlug) {
+        await navigator.clipboard.writeText(publicUrl(copySlug));
+        showToast("链接已复制");
+      }
+      if (delId) {
+        if (!confirm("确定删除这个页面？")) return;
+        await api(`/api/pages/${delId}`, { method: "DELETE" });
+        if (state.editingId === delId) fillForm(null);
+        await refreshPages();
+        showToast("已删除");
+      }
+    };
+
+    boot();
+  </script>
+</body>
+</html>
