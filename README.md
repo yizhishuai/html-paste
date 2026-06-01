@@ -62,3 +62,16 @@ sudo systemctl restart cloudflared
 - `PUT /api/pages/:id` — 更新
 - `DELETE /api/pages/:id` — 删除
 - `GET /p/:slug` — 公开页面
+
+## 服务器 Git 工作流（已验证）
+
+在 Oracle 服务器上可直接：
+
+```bash
+cd ~/html-paste
+git checkout -b feat/your-branch
+# 修改代码...
+git add -A && git commit -m "your message"
+git push -u origin feat/your-branch
+gh pr create --title "your title" --body "your description"
+```
